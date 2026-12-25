@@ -108,6 +108,7 @@ struct SettingsView: View {
                 } label: {
                     Text("已使用 \(byteString(usedBytes)) 本地存储")
                 }
+                Button("导出英文单词…", action: exportEnglishWords)
                 Button("清空全部历史…", role: .destructive, action: clearAllHistory)
             }
         }
@@ -170,6 +171,25 @@ struct SettingsView: View {
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
         appState.clearAll()
         recomputeUsage()
+    }
+
+    private func exportEnglishWords() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "english-words.txt"
+        panel.message = "导出历史文本中的全部英文单词（小写、去重、每行一个）"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let alert = NSAlert()
+        do {
+            let count = try appState.exportEnglishWords(to: url)
+            alert.messageText = "已导出 \(count) 个单词"
+            alert.informativeText = url.path
+        } catch {
+            alert.messageText = "导出失败"
+            alert.informativeText = error.localizedDescription
+        }
+        alert.runModal()
     }
 
     private func applyCleanup() {

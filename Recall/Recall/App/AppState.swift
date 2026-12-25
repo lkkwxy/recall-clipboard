@@ -72,6 +72,11 @@ final class AppState: ObservableObject {
         revision += 1
     }
 
+    /// 导出全部文本记录中的英文单词（小写、去重、每行一个），返回单词数。
+    func exportEnglishWords(to url: URL) throws -> Int {
+        try store.exportEnglishWords(to: url)
+    }
+
     /// 更改保存文件夹（含数据迁移）。失败抛出，调用方负责提示。
     func changeRoot(to newRoot: URL) throws {
         try store.migrate(to: newRoot)

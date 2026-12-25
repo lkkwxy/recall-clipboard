@@ -9,6 +9,7 @@
 import Foundation
 import AppKit
 import CryptoKit
+import NaturalLanguage
 
 final class ClipboardStore {
     private(set) var rootURL: URL
@@ -99,6 +100,46 @@ final class ClipboardStore {
     func imageData(of item: ClipItem) -> Data? {
         guard item.type == .image else { return nil }
         return try? Data(contentsOf: fileURL(for: item))
+    }
+
+    // MARK: - 导出
+
+    /// 导出黑名单：用户数据，放 Application Support，不随保存文件夹迁移、不进仓库。
+    static let exportBlacklistURL = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Recall/export-blacklist.txt")
+
+    /// 导出全部文本记录中的英文单词到 url：转小写、去重、按字母序，每行一个。返回单词数。
+    /// 单词 = 连续的 ASCII 字母；读正文文件而非 preview（preview 只有前 120 字）。
+    /// 不同词形归并为原形（liked / likes → like），由系统 NLTagger 做词形还原。
+    /// 只保留系统英文拼写词典（NSSpellChecker）认识的词，再去掉黑名单文件
+    /// （每行一个小写单词）中的词；黑名单文件不存在则不过滤。须在主线程调用。
+    func exportEnglishWords(to url: URL, blacklistURL: URL = ClipboardStore.exportBlacklistURL) throws -> Int {
+        let blacklist = Set(((try? String(contentsOf: blacklistURL, encoding: .utf8)) ?? "")
+            .split(whereSeparator: \.isNewline).map(String.init))
+        var words = Set<String>()
+        let tagger = NLTagger(tagSchemes: [.lemma])
+        // limit -1：SQLite 中表示不限条数。
+        for item in index.fetch(query: nil, type: .text, limit: -1) {
+            guard let text = textContent(of: item) else { continue }
+            tagger.string = text
+            tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .lemma,
+                                 options: [.omitWhitespace, .omitPunctuation]) { tag, range in
+                let token = tag?.rawValue ?? String(text[range])
+                for word in token.split(whereSeparator: { !($0.isASCII && $0.isLetter) }) {
+                    words.insert(word.lowercased())
+                }
+                return true
+            }
+        }
+        words.subtract(blacklist)
+        let checker = NSSpellChecker.shared
+        words = words.filter {
+            checker.checkSpelling(of: $0, startingAt: 0, language: "en", wrap: false,
+                                  inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
+        try Data(words.sorted().joined(separator: "\n").utf8).write(to: url, options: .atomic)
+        return words.count
     }
 
     // MARK: - 删除 / 清理
